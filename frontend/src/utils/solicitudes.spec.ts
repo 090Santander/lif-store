@@ -53,7 +53,7 @@ describe('Utilidades de Solicitudes (solicitudes.ts)', () => {
       definicionMock,
       {
         equipo: 'Deportivo Macul',
-        runRepresentante: '190000000',
+        runRepresentante: '190000001',
         monto: '5000',
         fechaPreferida: '2027-01-01'
       },

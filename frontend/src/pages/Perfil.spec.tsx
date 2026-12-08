@@ -1,83 +1,55 @@
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router'
 import Perfil from './Perfil'
 import { AuthProvider } from '../context/AuthContext'
-import { DatosLIF } from '../data/datosLIF'
+import { mockApi } from '../test-utils/mockApi'
 
-const mockUser = {
-  nombre: 'Juan Pérez',
-  correo: 'juan@lif.cl',
-  rut: '19.000.000-0',
-  rol: 'usuario'
-}
+const mockUser = { id: 2, nombre: 'Juan Pérez', correo: 'juan@lif.cl', rol: 'usuario' }
 
 function establecerSesion() {
-  const data = JSON.stringify(mockUser)
-  const keys = ['lif_usuario', 'usuario', 'user', 'session', 'auth']
-  keys.forEach((k) => {
-    try { localStorage.setItem(k, data) } catch (e) {}
-    try { sessionStorage.setItem(k, data) } catch (e) {}
-  })
-
-  if (DatosLIF && typeof (DatosLIF as any).setUsuario === 'function') {
-    try { (DatosLIF as any).setUsuario(mockUser) } catch (e) {}
-  }
+  localStorage.setItem('lif_access_token', 'jwt-valido')
+  mockApi({ 'GET /auth/me': { body: mockUser } })
 }
 
-function borrarSesion() {
-  localStorage.clear()
-  sessionStorage.clear()
-
-  if (DatosLIF && typeof (DatosLIF as any).cerrarSesion === 'function') {
-    try { (DatosLIF as any).cerrarSesion() } catch (e) {}
-  } else if (DatosLIF && typeof (DatosLIF as any).setUsuario === 'function') {
-    try { (DatosLIF as any).setUsuario(null) } catch (e) {}
-  }
-}
+const renderPerfil = () =>
+  render(
+    <AuthProvider>
+      <MemoryRouter initialEntries={['/perfil']}>
+        <Routes>
+          <Route path="/perfil" element={<Perfil />} />
+          <Route path="/login" element={<div>Vista Login</div>} />
+          <Route path="/" element={<div>Vista Inicio</div>} />
+        </Routes>
+      </MemoryRouter>
+    </AuthProvider>
+  )
 
 describe('Página Perfil (Perfil.spec.tsx)', () => {
   beforeEach(() => {
-    borrarSesion()
     spyOn(window, 'alert').and.stub()
   })
 
-  afterEach(() => cleanup())
-
   it('debe redirigir a /login cuando no hay usuario autenticado', async () => {
-    borrarSesion()
-
-    render(
-      <AuthProvider>
-        <MemoryRouter initialEntries={['/perfil']}>
-          <Routes>
-            <Route path="/perfil" element={<Perfil />} />
-            <Route path="/login" element={<div>Vista Login</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AuthProvider>
-    )
+    mockApi({})
+    renderPerfil()
 
     expect(await screen.findByText('Vista Login')).toBeTruthy()
   })
 
+  it('debe mostrar "Cargando perfil…" mientras valida el token', () => {
+    establecerSesion()
+    renderPerfil()
+
+    expect(screen.getByRole('status').textContent).toContain('Cargando perfil')
+  })
+
   it('debe mostrar la información del perfil cuando el usuario está autenticado', async () => {
     establecerSesion()
-
-    render(
-      <AuthProvider>
-        <MemoryRouter initialEntries={['/perfil']}>
-          <Routes>
-            <Route path="/perfil" element={<Perfil />} />
-          </Routes>
-        </MemoryRouter>
-      </AuthProvider>
-    )
+    renderPerfil()
 
     const nombres = await screen.findAllByText('Juan Pérez')
     expect(nombres.length).toBeGreaterThan(0)
-
-    const correos = await screen.findAllByText('juan@lif.cl')
-    expect(correos.length).toBeGreaterThan(0)
+    expect(screen.getAllByText('juan@lif.cl').length).toBeGreaterThan(0)
 
     expect(screen.getByText('Perfil de Usuario')).toBeTruthy()
     expect(screen.getByText('Nombre Completo')).toBeTruthy()
@@ -91,22 +63,13 @@ describe('Página Perfil (Perfil.spec.tsx)', () => {
 
   it('debe cerrar sesión correctamente al hacer clic en el botón', async () => {
     establecerSesion()
-
-    render(
-      <AuthProvider>
-        <MemoryRouter initialEntries={['/perfil']}>
-          <Routes>
-            <Route path="/perfil" element={<Perfil />} />
-            <Route path="/" element={<div>Vista Inicio</div>} />
-          </Routes>
-        </MemoryRouter>
-      </AuthProvider>
-    )
+    renderPerfil()
 
     const botonCerrar = await screen.findByRole('button', { name: /cerrar sesión/i })
     fireEvent.click(botonCerrar)
 
     expect(window.alert).toHaveBeenCalledWith('Has cerrado sesión correctamente.')
     expect(await screen.findByText('Vista Inicio')).toBeTruthy()
+    expect(localStorage.getItem('lif_access_token')).toBeNull()
   })
 })

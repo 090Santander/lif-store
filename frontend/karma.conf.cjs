@@ -57,7 +57,7 @@ const cleanCoveragePlugin = {
   name: 'clean-coverage-transformer',
   setup(build) {
     build.onLoad({ filter: /\.(tsx|ts)$/ }, async (args) => {
-      if (args.path.includes('.spec.') || args.path.includes('node_modules') || args.path.includes('setupTests')) {
+      if (args.path.includes('.spec.') || args.path.includes('node_modules') || args.path.includes('setupTests') || args.path.includes('test-utils')) {
         return null;
       }
 

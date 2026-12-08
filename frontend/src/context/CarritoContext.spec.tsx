@@ -153,11 +153,12 @@ describe('CarritoContext', () => {
       expect(ctx.obtenerCantidadTotal()).toBe(0)
     })
 
-    it('calcula el total en dinero y la cantidad de entradas', () => {
+    it('calcula el total con 10% de cargo por servicio y la cantidad de entradas', () => {
       renderProvider()
       act(() => ctx.agregarAlCarrito(crearItem(1, 1000, 2)))
       act(() => ctx.agregarAlCarrito(crearItem(2, 500, 3)))
-      expect(ctx.obtenerTotal()).toBe(3500)
+      // subtotal 3.500 + cargo por servicio 350 (10%)
+      expect(ctx.obtenerTotal()).toBe(3850)
       expect(ctx.obtenerCantidadTotal()).toBe(5)
     })
   })

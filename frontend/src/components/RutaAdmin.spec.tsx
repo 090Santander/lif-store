@@ -2,9 +2,13 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router'
 import RutaAdmin from './RutaAdmin'
 import { AuthProvider } from '../context/AuthContext'
-import { DatosLIF, type Usuario } from '../data/datosLIF'
+import { mockApi } from '../test-utils/mockApi'
 
-const usuarioConRol = (rol: string) => ({ rol }) as unknown as Usuario
+/** Simula una sesión válida con el rol indicado (token guardado + GET /auth/me). */
+function sesionConRol(rol: string) {
+  localStorage.setItem('lif_access_token', 'jwt-valido')
+  mockApi({ 'GET /auth/me': { body: { id: 1, nombre: 'Prueba', correo: 'prueba@lif.cl', rol } } })
+}
 
 const renderRutaAdmin = () =>
   render(
@@ -14,41 +18,41 @@ const renderRutaAdmin = () =>
           <Route element={<RutaAdmin />}>
             <Route path="/admin" element={<div>Contenido Protegido</div>} />
           </Route>
-          <Route path="*" element={<div>Destino de redirección</div>} />
+          <Route path="/login" element={<div>Vista Login</div>} />
+          <Route path="/" element={<div>Vista Inicio</div>} />
         </Routes>
       </MemoryRouter>
     </AuthProvider>
   )
 
 describe('RutaAdmin', () => {
-  beforeEach(() => {
-    localStorage.clear()
-    sessionStorage.clear()
-  })
-
-  afterEach(() => {
-    DatosLIF.cerrarSesion()
-  })
-
-  it('permite el acceso si el usuario es administrador', () => {
-    DatosLIF.setUsuario(usuarioConRol('admin'))
+  it('muestra "Verificando permisos…" mientras valida el token', () => {
+    sesionConRol('admin')
     renderRutaAdmin()
 
-    expect(screen.getByText('Contenido Protegido')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toContain('Verificando permisos')
   })
 
-  it('redirige si el usuario no es administrador', () => {
-    DatosLIF.setUsuario(usuarioConRol('hincha'))
+  it('permite el acceso si el usuario es administrador', async () => {
+    sesionConRol('admin')
     renderRutaAdmin()
 
+    expect(await screen.findByText('Contenido Protegido')).toBeTruthy()
+  })
+
+  it('redirige al inicio si el usuario no es administrador', async () => {
+    sesionConRol('usuario')
+    renderRutaAdmin()
+
+    expect(await screen.findByText('Vista Inicio')).toBeTruthy()
     expect(screen.queryByText('Contenido Protegido')).toBeNull()
-    expect(screen.getByText('Destino de redirección')).toBeTruthy()
   })
 
-  it('redirige si no hay sesión iniciada', () => {
+  it('redirige a /login si no hay sesión iniciada', () => {
+    mockApi({})
     renderRutaAdmin()
 
+    expect(screen.getByText('Vista Login')).toBeTruthy()
     expect(screen.queryByText('Contenido Protegido')).toBeNull()
-    expect(screen.getByText('Destino de redirección')).toBeTruthy()
   })
 })

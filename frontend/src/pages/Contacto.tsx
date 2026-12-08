@@ -3,6 +3,7 @@ import PageHero from '../components/PageHero'
 import Campo from '../components/Campo'
 import CampoSelect from '../components/CampoSelect'
 import { Link } from 'react-router'
+import { construirMailto } from '../utils/contacto'
 
 const valoresLiga = [
   { icono: '⚽', texto: 'Pasión' },
@@ -29,15 +30,7 @@ export default function Contacto() {
 
   const enviar = (e: FormEvent) => {
     e.preventDefault()
-    const asunto = `[LIF] ${form.motivo}`
-    const cuerpo = [
-      `Nombre: ${form.nombre}`,
-      `Correo: ${form.correo}`,
-      `Teléfono: ${form.telefono || 'No indicado'}`,
-      '',
-      form.mensaje,
-    ].join('\n')
-    window.location.href = `mailto:contacto@ligalif.cl?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(cuerpo)}`
+    window.location.href = construirMailto(form)
   }
 
   return (

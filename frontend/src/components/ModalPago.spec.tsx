@@ -2,53 +2,53 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import ModalPago from './ModalPago'
 
 describe('ModalPago Component', () => {
-  it('debe renderizar el modal con los métodos de pago', () => {
-    const onConfirmarSpy = jasmine.createSpy('onConfirmar')
-    const onCerrarSpy = jasmine.createSpy('onCerrar')
+  let onConfirmar: jasmine.Spy
+  let onCerrar: jasmine.Spy
 
-    render(<ModalPago onConfirmar={onConfirmarSpy} onCerrar={onCerrarSpy} />)
-
-    expect(screen.getByText(/Método de Pago/i)).toBeTruthy()
-    expect(screen.getByText('Webpay Plus')).toBeTruthy()
-    expect(screen.getByText('Transferencia Bancaria')).toBeTruthy()
+  beforeEach(() => {
+    onConfirmar = jasmine.createSpy('onConfirmar')
+    onCerrar = jasmine.createSpy('onCerrar')
   })
 
-  it('debe seleccionar por defecto Webpay y confirmar el pago', () => {
-    const onConfirmarSpy = jasmine.createSpy('onConfirmar')
-    const onCerrarSpy = jasmine.createSpy('onCerrar')
+  it('debe renderizar el modal de confirmación con el aviso de orden pendiente', () => {
+    render(<ModalPago onConfirmar={onConfirmar} onCerrar={onCerrar} />)
 
-    render(<ModalPago onConfirmar={onConfirmarSpy} onCerrar={onCerrarSpy} />)
-
-    const btnPagar = screen.getByRole('button', { name: /Confirmar y Pagar/i })
-    fireEvent.click(btnPagar)
-
-    expect(onConfirmarSpy).toHaveBeenCalledWith('webpay')
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(screen.getByText(/Confirmar orden/i)).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toContain('pendiente de pago')
   })
 
-  it('debe permitir cambiar a Transferencia Bancaria y confirmar', () => {
-    const onConfirmarSpy = jasmine.createSpy('onConfirmar')
-    const onCerrarSpy = jasmine.createSpy('onCerrar')
+  it('debe confirmar la creación de la orden', () => {
+    render(<ModalPago onConfirmar={onConfirmar} onCerrar={onCerrar} />)
 
-    render(<ModalPago onConfirmar={onConfirmarSpy} onCerrar={onCerrarSpy} />)
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar creación de orden/i }))
 
-    const opcionTransferencia = screen.getByText('Transferencia Bancaria')
-    fireEvent.click(opcionTransferencia)
-
-    const btnPagar = screen.getByRole('button', { name: /Confirmar y Pagar/i })
-    fireEvent.click(btnPagar)
-
-    expect(onConfirmarSpy).toHaveBeenCalledWith('transferencia')
+    expect(onConfirmar).toHaveBeenCalledTimes(1)
+    expect(onCerrar).not.toHaveBeenCalled()
   })
 
-  it('debe llamar a la función onCerrar al hacer clic en el botón de cierre', () => {
-    const onConfirmarSpy = jasmine.createSpy('onConfirmar')
-    const onCerrarSpy = jasmine.createSpy('onCerrar')
+  it('debe deshabilitar el botón y mostrar "Creando orden…" mientras se envía', () => {
+    render(<ModalPago onConfirmar={onConfirmar} onCerrar={onCerrar} enviando />)
 
-    render(<ModalPago onConfirmar={onConfirmarSpy} onCerrar={onCerrarSpy} />)
+    const boton = screen.getByRole('button', { name: /Creando orden/i }) as HTMLButtonElement
+    expect(boton.disabled).toBeTrue()
+  })
 
-    const btnCerrar = screen.getByLabelText('Cerrar')
-    fireEvent.click(btnCerrar)
+  it('debe llamar a onCerrar al hacer clic en el botón de cierre', () => {
+    render(<ModalPago onConfirmar={onConfirmar} onCerrar={onCerrar} />)
 
-    expect(onCerrarSpy).toHaveBeenCalled()
+    fireEvent.click(screen.getByLabelText('Cerrar'))
+
+    expect(onCerrar).toHaveBeenCalled()
+  })
+
+  it('debe cerrarse al hacer clic fuera del cuadro, pero no dentro de él', () => {
+    render(<ModalPago onConfirmar={onConfirmar} onCerrar={onCerrar} />)
+
+    fireEvent.click(screen.getByRole('status'))
+    expect(onCerrar).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('dialog'))
+    expect(onCerrar).toHaveBeenCalledTimes(1)
   })
 })

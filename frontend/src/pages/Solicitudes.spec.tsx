@@ -1,112 +1,99 @@
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import Solicitudes from './Solicitudes'
 import { AuthProvider } from '../context/AuthContext'
-import { CarritoProvider } from '../context/CarritoContext'
-import { DatosLIF } from '../data/datosLIF'
+import { mockApi, esperarQue } from '../test-utils/mockApi'
+
+const usuario = { id: 1, nombre: 'Usuario Prueba', correo: 'usuario@prueba.com', rol: 'usuario' }
+
+const renderSolicitudes = () =>
+  render(
+    <AuthProvider>
+      <MemoryRouter>
+        <Solicitudes />
+      </MemoryRouter>
+    </AuthProvider>
+  )
+
+function conSesion(extra: Parameters<typeof mockApi>[0] = {}) {
+  localStorage.setItem('lif_access_token', 'jwt-valido')
+  return mockApi({
+    'GET /auth/me': { body: usuario },
+    'GET /solicitudes/mias': { body: [] },
+    ...extra,
+  })
+}
+
+const valor = (container: HTMLElement, id: string, texto: string) =>
+  fireEvent.change(container.querySelector(`#${id}`) as HTMLInputElement, { target: { value: texto } })
 
 describe('Página Solicitudes (Solicitudes.spec.tsx)', () => {
   beforeEach(() => {
     spyOn(window, 'alert').and.stub()
   })
 
-  afterEach(() => {
-    cleanup()
-  })
-
   it('debe renderizar la pantalla de bloqueo cuando no hay usuario autenticado', () => {
-    spyOn(DatosLIF, 'getUsuario').and.returnValue(null)
-
-    render(
-      <AuthProvider>
-        <CarritoProvider>
-          <MemoryRouter>
-            <Solicitudes />
-          </MemoryRouter>
-        </CarritoProvider>
-      </AuthProvider>
-    )
+    mockApi({})
+    renderSolicitudes()
 
     expect(screen.getByText(/Inicia sesión para enviar una solicitud/i)).toBeTruthy()
   })
 
-  it('debe permitir cambiar de tipo de solicitud y enviar el formulario con usuario autenticado', () => {
-    const usuarioMock = {
-      id: '1',
-      nombre: 'Usuario Prueba',
-      correo: 'usuario@prueba.com',
-      rol: 'usuario'
-    } as any
+  it('debe cargar las solicitudes del usuario autenticado', async () => {
+    const api = conSesion()
+    renderSolicitudes()
 
-    spyOn(DatosLIF, 'getUsuario').and.returnValue(usuarioMock)
+    expect(await screen.findByText(/¿Qué necesitas solicitar\?/i)).toBeTruthy()
+    await esperarQue(() => api.llamadas().includes('GET /solicitudes/mias'))
+  })
 
-    const { container } = render(
-      <AuthProvider>
-        <CarritoProvider>
-          <MemoryRouter>
-            <Solicitudes />
-          </MemoryRouter>
-        </CarritoProvider>
-      </AuthProvider>
-    )
+  it('no debe enviar la solicitud si faltan campos obligatorios', async () => {
+    const api = conSesion()
+    const { container } = renderSolicitudes()
+    await screen.findByText(/¿Qué necesitas solicitar\?/i)
 
-    // 1. Confirmar renderizado en modo autenticado
-    expect(screen.getByText(/¿Qué necesitas solicitar\?/i)).toBeTruthy()
+    fireEvent.submit(container.querySelector('form') as HTMLFormElement)
 
-    // 2. Probar interacción con SelectorTipo
-    const botonesTipo = screen.queryAllByRole('button')
-    if (botonesTipo.length > 1) {
-      fireEvent.click(botonesTipo[0])
-    }
+    expect(await screen.findByText('Equipo solicitante es obligatorio.')).toBeTruthy()
+    expect(api.llamadas()).not.toContain('POST /solicitudes')
+    expect(window.alert).not.toHaveBeenCalled()
+  })
 
-    // 3. Asignar valores válidos a inputs segun RUT, email, teléfono, date, time, etc.
-    const inputs = container.querySelectorAll('input')
-    inputs.forEach((input) => {
-      const idLower = (input.id || '').toLowerCase()
-      const nameLower = (input.name || '').toLowerCase()
-      const typeLower = (input.type || '').toLowerCase()
-
-      let valor = 'Texto de prueba valido'
-      if (idLower.includes('rut') || nameLower.includes('rut') || idLower.includes('run')) {
-        valor = '12345678-5'
-      } else if (idLower.includes('correo') || nameLower.includes('correo') || typeLower === 'email') {
-        valor = 'prueba@correo.com'
-      } else if (idLower.includes('tel') || nameLower.includes('tel') || typeLower === 'tel') {
-        valor = '912345678'
-      } else if (typeLower === 'date' || idLower.includes('fecha')) {
-        valor = '2026-12-31'
-      } else if (typeLower === 'time' || idLower.includes('hora')) {
-        valor = '12:00'
-      } else if (typeLower === 'number' || idLower.includes('monto') || idLower.includes('cant')) {
-        valor = '10'
-      }
-
-      fireEvent.change(input, { target: { value: valor } })
+  it('debe enviar una reserva de cancha válida con POST /solicitudes', async () => {
+    const api = conSesion({
+      'POST /solicitudes': (init) => ({
+        status: 201,
+        body: { id: 10, ...JSON.parse(String(init?.body)), estado: 'Pendiente', fecha: '2026-12-08T12:00:00Z', solicitante: usuario.correo, nombreSolicitante: usuario.nombre },
+      }),
     })
+    const { container } = renderSolicitudes()
+    await screen.findByText(/¿Qué necesitas solicitar\?/i)
 
-    // 4. Llenar campo de detalle (textarea)
-    const textareas = container.querySelectorAll('textarea')
-    textareas.forEach((ta) => {
-      fireEvent.change(ta, { target: { value: 'Detalle de prueba para la solicitud con suficiente longitud' } })
-    })
+    valor(container, 'sol-equipo', 'Cracks FC')
+    valor(container, 'sol-fecha', '2099-12-31')
+    valor(container, 'sol-hora', '18:00')
+    fireEvent.submit(container.querySelector('form') as HTMLFormElement)
 
-    // 5. Seleccionar una opción no vacía en cada <select>
-    const selects = container.querySelectorAll('select')
-    selects.forEach((select) => {
-      const opcionValida = Array.from(select.options).find(
-        (opt) => opt.value && opt.value.trim() !== ''
-      )
-      if (opcionValida) {
-        fireEvent.change(select, { target: { value: opcionValida.value } })
-      }
-    })
+    await esperarQue(() => (window.alert as jasmine.Spy).calls.any())
+    expect(window.alert).toHaveBeenCalledWith('✅ Solicitud enviada. Quedará pendiente de revisión.')
+    const enviado = api.cuerpoDe('POST /solicitudes') as { tipo: string; datos: Record<string, string> }
+    expect(enviado.tipo).toBe('cancha')
+    expect(enviado.datos.equipo).toBe('Cracks FC')
+    expect(enviado.datos.fecha).toBe('2099-12-31')
+  })
 
-    // 6. Enviar formulario
-    const formulario = container.querySelector('form')
-    if (formulario) {
-      fireEvent.submit(formulario)
-    }
+  it('debe mostrar el error del backend si el envío falla', async () => {
+    conSesion({ 'POST /solicitudes': { status: 400, body: { message: 'La sede no está disponible.' } } })
+    const { container } = renderSolicitudes()
+    await screen.findByText(/¿Qué necesitas solicitar\?/i)
 
-    expect(window.alert).toHaveBeenCalled()
+    valor(container, 'sol-equipo', 'Cracks FC')
+    valor(container, 'sol-fecha', '2099-12-31')
+    valor(container, 'sol-hora', '18:00')
+    fireEvent.submit(container.querySelector('form') as HTMLFormElement)
+
+    const alerta = await screen.findByRole('alert')
+    expect(alerta.textContent).toBe('La sede no está disponible.')
+    expect(window.alert).not.toHaveBeenCalled()
   })
 })

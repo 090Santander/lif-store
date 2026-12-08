@@ -1,135 +1,115 @@
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import Admin from './Admin'
 import { AuthProvider } from '../context/AuthContext'
 import { CarritoProvider } from '../context/CarritoContext'
+import { mockApi, esperarQue, type ApiSimulada } from '../test-utils/mockApi'
+
+const jugador = { id: 1, nombre: 'Carlos Valderrama', equipo: 'LIF FC', posicion: 'Mediocampista', dorsal: 10, goles: 5, ta: 1, tr: 0, pj: 8 }
+const solicitud = {
+  id: 7, tipo: 'cancha', estado: 'Pendiente', fecha: '2026-10-15T12:00:00Z', detalle: 'Detalle de prueba',
+  solicitante: 'test@correo.com', nombreSolicitante: 'Usuario Test',
+  datos: { sede: 'Complejo Peñalolén', equipo: 'Cracks FC', fecha: '2026-12-20', hora: '18:00', duracion: '1 hora' },
+}
+
+let api: ApiSimulada
+
+function simularBackend() {
+  api = mockApi({
+    'GET /noticias': { body: [] },
+    'GET /partidos': { body: [] },
+    'GET /jugadores': { body: [jugador] },
+    'GET /solicitudes': { body: [solicitud] },
+    'GET /entradas': { body: [] },
+    'PUT /jugadores/1': (init) => ({ body: { id: 1, ...JSON.parse(String(init?.body)) } }),
+    'PATCH /solicitudes/7/estado': (init) => ({ body: { ...solicitud, ...JSON.parse(String(init?.body)) } }),
+    'DELETE /solicitudes/7': { status: 204 },
+  })
+}
+
+const renderAdmin = () =>
+  render(
+    <AuthProvider>
+      <CarritoProvider>
+        <MemoryRouter>
+          <Admin />
+        </MemoryRouter>
+      </CarritoProvider>
+    </AuthProvider>
+  )
+
+async function abrirPestana(nombre: RegExp) {
+  fireEvent.click(screen.getByRole('tab', { name: nombre }))
+}
 
 describe('Página Admin (Admin.spec.tsx)', () => {
   beforeEach(() => {
-    localStorage.clear()
-
-    const mockJugador = {
-      id: 'j1',
-      nombre: 'Carlos Valderrama',
-      equipo: 'LIF FC',
-      posicion: 'MED',
-      dorsal: 10,
-      goles: 5,
-      amarillas: 1,
-      rojas: 0,
-      pj: 8
-    }
-
-    const mockSolicitud = {
-      id: 's1',
-      tipo: 'reserva_complejo',
-      tipoSolicitud: 'reserva_complejo',
-      usuario: 'Usuario Test',
-      estado: 'Pendiente',
-      fecha: '2026-10-15',
-      detalle: 'Detalle de prueba',
-      datos: {
-        asunto: 'Reserva de cancha',
-        rut: '12345678-5',
-        correo: 'test@correo.com',
-        telefono: '912345678'
-      }
-    }
-
-    localStorage.setItem('lif_jugadores', JSON.stringify([mockJugador]))
-    localStorage.setItem('lif_solicitudes', JSON.stringify([mockSolicitud]))
-
+    simularBackend()
     spyOn(window, 'alert').and.stub()
     spyOn(window, 'confirm').and.returnValue(true)
   })
 
-  afterEach(() => {
-    cleanup()
-  })
-
-  const renderAdmin = () =>
-    render(
-      <AuthProvider>
-        <CarritoProvider>
-          <MemoryRouter>
-            <Admin />
-          </MemoryRouter>
-        </CarritoProvider>
-      </AuthProvider>
-    )
-
-  it('debe renderizar el panel y permitir navegar entre todas las pestañas', () => {
+  it('debe renderizar el panel, cargar las colecciones y navegar entre pestañas', async () => {
     renderAdmin()
 
     expect(screen.getByText(/Panel de Administración/i)).toBeTruthy()
-    expect(screen.getByText(/Gestor de Noticias/i)).toBeTruthy()
+    await esperarQue(() => api.llamadas().includes('GET /jugadores') && api.llamadas().includes('GET /solicitudes'), 'la carga de colecciones')
 
-    const tabPartidos = screen.getByRole('tab', { name: /Partidos, Entradas y Noticias/i })
-    fireEvent.click(tabPartidos)
+    await abrirPestana(/Partidos, Entradas y Noticias/i)
     expect(screen.getByText(/Agregar Noticia de Partido/i)).toBeTruthy()
 
-    const tabJugadores = screen.getByRole('tab', { name: /Gestor de Jugadores/i })
-    fireEvent.click(tabJugadores)
+    await abrirPestana(/Gestor de Jugadores/i)
     expect(screen.getByRole('tab', { name: /Gestor de Jugadores/i }).classList.contains('active')).toBeTrue()
+    expect(await screen.findByText('Carlos Valderrama')).toBeTruthy()
 
-    const tabSolicitudes = screen.getByRole('tab', { name: /Solicitudes/i })
-    fireEvent.click(tabSolicitudes)
+    await abrirPestana(/Solicitudes/i)
     expect(screen.getByRole('tab', { name: /Solicitudes/i }).classList.contains('active')).toBeTrue()
   })
 
-  it('debe permitir cambiar el estado y eliminar una solicitud en el PanelSolicitudes', () => {
-    const { container } = renderAdmin()
+  it('debe aprobar una solicitud con PATCH /solicitudes/{id}/estado', async () => {
+    renderAdmin()
+    await abrirPestana(/Solicitudes/i)
 
-    const tabSolicitudes = screen.getByRole('tab', { name: /Solicitudes/i })
-    fireEvent.click(tabSolicitudes)
+    fireEvent.click(await screen.findByRole('button', { name: /Aprobar/i }))
 
-    const select = container.querySelector('select')
-    if (select) {
-      fireEvent.change(select, { target: { value: 'Aprobada' } })
-    }
-
-    const botonEliminar = container.querySelector('button.btn-outline-danger') || container.querySelector('button.btn-danger')
-    if (botonEliminar) {
-      fireEvent.click(botonEliminar)
-    }
+    await esperarQue(() => api.llamadas().includes('PATCH /solicitudes/7/estado'), 'el PATCH de estado')
+    expect(api.cuerpoDe('PATCH /solicitudes/7/estado')).toEqual({ estado: 'Aprobada' })
   })
 
-  it('debe abrir ModalStats, modificar estadísticas, guardarlas y mostrar alerta', () => {
-    const { container } = renderAdmin()
+  it('debe eliminar una solicitud tras confirmar', async () => {
+    renderAdmin()
+    await abrirPestana(/Solicitudes/i)
 
-    const tabJugadores = screen.getByRole('tab', { name: /Gestor de Jugadores/i })
-    fireEvent.click(tabJugadores)
+    fireEvent.click(await screen.findByRole('button', { name: 'Eliminar' }))
 
-    const botonStats = container.querySelector('tbody tr button') || screen.getAllByRole('button')[0]
-    fireEvent.click(botonStats)
+    expect(window.confirm).toHaveBeenCalledWith('¿Eliminar solicitud?')
+    await esperarQue(() => api.llamadas().includes('DELETE /solicitudes/7'), 'el DELETE de la solicitud')
+  })
 
-    const formModal = container.querySelector('.modal form') || container.querySelector('form')
-    if (formModal) {
-      fireEvent.submit(formModal)
-    }
+  it('debe abrir ModalStats, modificar estadísticas, guardarlas y mostrar alerta', async () => {
+    renderAdmin()
+    await abrirPestana(/Gestor de Jugadores/i)
 
+    fireEvent.click(await screen.findByRole('button', { name: /Stats/i }))
+    fireEvent.change(screen.getByLabelText('Goles'), { target: { value: '7' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await esperarQue(() => (window.alert as jasmine.Spy).calls.any(), 'la alerta de guardado')
     expect(window.alert).toHaveBeenCalledWith('Estadísticas guardadas con éxito')
+    expect(api.cuerpoDe('PUT /jugadores/1')).toEqual(jasmine.objectContaining({ nombre: 'Carlos Valderrama', goles: 7 }))
+    expect(screen.queryByRole('button', { name: 'Guardar' })).toBeNull()
   })
 
-  it('debe abrir ModalStats y cerrarlo ejecutando onCerrar', () => {
-    const { container } = renderAdmin()
+  it('debe abrir ModalStats y cerrarlo sin guardar', async () => {
+    renderAdmin()
+    await abrirPestana(/Gestor de Jugadores/i)
 
-    const tabJugadores = screen.getByRole('tab', { name: /Gestor de Jugadores/i })
-    fireEvent.click(tabJugadores)
+    fireEvent.click(await screen.findByRole('button', { name: /Stats/i }))
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeTruthy()
 
-    const botonStats = container.querySelector('tbody tr button') || screen.getAllByRole('button')[0]
-    fireEvent.click(botonStats)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
 
-    // Buscar el botón de cierre específico dentro del modal y gatillar el evento de cierre
-    const botonesModal = container.querySelectorAll('.modal button, .btn-close')
-    const botonCerrar = Array.from(botonesModal).find(
-      (btn) => btn.classList.contains('btn-close') || /cerrar|cancelar/i.test(btn.textContent || '')
-    ) || botonesModal[0]
-
-    if (botonCerrar) {
-      fireEvent.click(botonCerrar as HTMLElement)
-    }
-
-    expect(container.querySelector('.modal')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Guardar' })).toBeNull()
+    expect(api.llamadas().some((l) => l.startsWith('PUT'))).toBeFalse()
   })
 })

@@ -36,34 +36,21 @@ describe('Página Contacto (Contacto.spec.tsx)', () => {
     expect(screen.getByRole('heading', { name: 'Pasión' })).toBeTruthy()
   })
 
-  it('debe permitir actualizar los campos del formulario y enviarlo con éxito', () => {
+  it('debe permitir actualizar los campos del formulario', () => {
     const { container } = renderContacto()
+    const campo = (id: string) => container.querySelector(`#${id}`) as HTMLInputElement
 
-    const inputNombre = container.querySelector('#c-nombre')
-    const inputCorreo = container.querySelector('#c-correo')
-    const inputTelefono = container.querySelector('#c-telefono')
-    const selectMotivo = container.querySelector('#c-motivo')
-    const inputMensaje = container.querySelector('#c-mensaje')
+    fireEvent.change(campo('c-nombre'), { target: { value: 'Juan Pérez' } })
+    fireEvent.change(campo('c-correo'), { target: { value: 'juan@correo.com' } })
+    fireEvent.change(campo('c-telefono'), { target: { value: '+56 9 8765 4321' } })
+    fireEvent.change(campo('c-motivo'), { target: { value: 'Soporte de Entradas' } })
+    fireEvent.change(campo('c-mensaje'), { target: { value: 'Consulta sobre el fixture' } })
 
-    if (inputNombre)
-      fireEvent.change(inputNombre, { target: { value: 'Juan Pérez' } })
-    if (inputCorreo)
-      fireEvent.change(inputCorreo, { target: { value: 'juan@correo.com' } })
-    if (inputTelefono)
-      fireEvent.change(inputTelefono, { target: { value: '+56 9 8765 4321' } })
-    if (selectMotivo)
-      fireEvent.change(selectMotivo, {
-        target: { value: 'Soporte de Entradas' },
-      })
-    if (inputMensaje)
-      fireEvent.change(inputMensaje, {
-        target: { value: 'Consulta sobre el fixture' },
-      })
-
-    const form = container.querySelector('form')
-    if (form) {
-      fireEvent.submit(form)
-      expect(window.alert).toHaveBeenCalledWith('Mensaje enviado con éxito')
-    }
+    expect(campo('c-nombre').value).toBe('Juan Pérez')
+    expect(campo('c-correo').value).toBe('juan@correo.com')
+    expect(campo('c-telefono').value).toBe('+56 9 8765 4321')
+    expect(campo('c-motivo').value).toBe('Soporte de Entradas')
+    expect(campo('c-mensaje').value).toBe('Consulta sobre el fixture')
+    expect(screen.getByRole('button', { name: /Abrir correo para enviar/i })).toBeTruthy()
   })
 })

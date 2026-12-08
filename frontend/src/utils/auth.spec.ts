@@ -18,7 +18,12 @@ describe('Utilidades de Validación (validaciones.ts)', () => {
     })
 
     it('debe aceptar un RUN válido sin puntos ni guión', () => {
-      expect(validarRun('190000000')).toBeNull()
+      expect(validarRun('190000001')).toBeNull()
+      expect(validarRun('10000013k')).toBeNull() // acepta K minúscula
+    })
+
+    it('debe rechazar un RUN con dígito verificador incorrecto', () => {
+      expect(validarRun('190000000')).toBe('El dígito verificador del RUN no es válido.')
     })
   })
 
@@ -38,13 +43,15 @@ describe('Utilidades de Validación (validaciones.ts)', () => {
 
   describe('validarClave y validarConfirmacion', () => {
     it('debe exigir longitud mínima de contraseña', () => {
-      expect(validarClave('123')).toContain('Debe tener al menos')
-      expect(validarClave('12345')).toBeNull()
+      expect(validarClave('')).toBe('La contraseña es obligatoria.')
+      expect(validarClave('1234567')).toBe('Debe tener al menos 8 caracteres.')
+      expect(validarClave('12345678')).toBeNull()
     })
 
     it('debe validar coincidencia de contraseñas', () => {
-      expect(validarConfirmacion('12345', '54321')).toBe('Las contraseñas no coinciden.')
-      expect(validarConfirmacion('12345', '12345')).toBeNull()
+      expect(validarConfirmacion('12345678', '')).toBe('Confirma tu contraseña.')
+      expect(validarConfirmacion('12345678', '87654321')).toBe('Las contraseñas no coinciden.')
+      expect(validarConfirmacion('12345678', '12345678')).toBeNull()
     })
   })
 
@@ -67,12 +74,12 @@ describe('Utilidades de Validación (validaciones.ts)', () => {
 
     it('debe retornar objeto vacío cuando la información es válida', () => {
       const datosValidos = {
-        run: '190000000',
+        run: '190000001',
         correo: 'juan@lif.cl',
         nombre: 'Juan',
         apellidos: 'Pérez',
-        clave: '12345',
-        claveConfirma: '12345'
+        clave: 'clave2026',
+        claveConfirma: 'clave2026'
       }
 
       const errores = validarRegistro(datosValidos)

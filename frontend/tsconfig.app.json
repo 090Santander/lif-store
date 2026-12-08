@@ -18,5 +18,5 @@
     "types": ["node"]
   },
   "include": ["src"],
-  "exclude": ["src/**/*.spec.ts", "src/**/*.spec.tsx", "src/setupTests.ts"]
+  "exclude": ["src/**/*.spec.ts", "src/**/*.spec.tsx", "src/setupTests.ts", "src/test-utils"]
 }

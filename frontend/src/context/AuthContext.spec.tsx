@@ -1,20 +1,29 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { AuthProvider, useAuth } from './AuthContext';
-import type { Usuario } from '../data/datosLIF';
+import { useState } from 'react'
+import { act, render, screen, fireEvent } from '@testing-library/react'
+import { AuthProvider, useAuth } from './AuthContext'
+import { mockApi, esperarQue } from '../test-utils/mockApi'
 
-const usuarioConRol = (rol: string) => ({ rol }) as unknown as Usuario;
+const TOKEN_KEY = 'lif_access_token'
+const admin = { id: 1, nombre: 'Admin LIF', correo: 'admin@lifchile.cl', rol: 'admin' }
+const hincha = { id: 2, nombre: 'Juan Pérez', correo: 'juan@lif.cl', rol: 'usuario' }
 
 function Consumidor() {
-  const { usuario, esAdmin, iniciarSesion, cerrarSesion } = useAuth();
+  const { usuario, esAdmin, cargando, iniciarSesion, cerrarSesion } = useAuth()
+  const [error, setError] = useState('')
+  const entrar = (correo: string) => {
+    iniciarSesion(correo, 'clave2026').catch((e: Error) => setError(e.message))
+  }
   return (
     <div>
       <span data-testid="rol">{usuario ? String(usuario.rol) : 'sin-sesion'}</span>
       <span data-testid="admin">{esAdmin ? 'si' : 'no'}</span>
-      <button onClick={() => iniciarSesion(usuarioConRol('admin'))}>entrar-admin</button>
-      <button onClick={() => iniciarSesion(usuarioConRol('hincha'))}>entrar-hincha</button>
+      <span data-testid="cargando">{cargando ? 'si' : 'no'}</span>
+      <span data-testid="error">{error}</span>
+      <button onClick={() => entrar(admin.correo)}>entrar-admin</button>
+      <button onClick={() => entrar(hincha.correo)}>entrar-hincha</button>
       <button onClick={cerrarSesion}>salir</button>
     </div>
-  );
+  )
 }
 
 const renderConProvider = () =>
@@ -22,58 +31,109 @@ const renderConProvider = () =>
     <AuthProvider>
       <Consumidor />
     </AuthProvider>
-  );
+  )
+
+const loginSegunCorreo = (init: RequestInit | undefined) => {
+  const { correo } = JSON.parse(String(init?.body))
+  const usuario = correo === admin.correo ? admin : hincha
+  return { body: { token: `jwt-${usuario.rol}`, usuario } }
+}
 
 describe('AuthContext', () => {
-  beforeEach(() => {
-    localStorage.clear();
-    sessionStorage.clear();
-  });
+  it('empieza sin sesión, sin permisos y sin consultar la API cuando no hay token', () => {
+    const api = mockApi({})
+    renderConProvider()
 
-  it('empieza sin sesión y sin permisos de administrador', () => {
-    renderConProvider();
+    expect(screen.getByTestId('rol').textContent).toBe('sin-sesion')
+    expect(screen.getByTestId('admin').textContent).toBe('no')
+    expect(screen.getByTestId('cargando').textContent).toBe('no')
+    expect(api.llamadas()).toEqual([])
+  })
 
-    expect(screen.getByTestId('rol').textContent).toBe('sin-sesion');
-    expect(screen.getByTestId('admin').textContent).toBe('no');
-  });
+  it('iniciarSesion con rol admin envía credenciales, guarda el JWT y habilita esAdmin', async () => {
+    const api = mockApi({ 'POST /auth/login': loginSegunCorreo })
+    renderConProvider()
 
-  it('iniciarSesion con rol admin habilita esAdmin', () => {
-    renderConProvider();
-    fireEvent.click(screen.getByText('entrar-admin'));
+    fireEvent.click(screen.getByText('entrar-admin'))
 
-    expect(screen.getByTestId('rol').textContent).toBe('admin');
-    expect(screen.getByTestId('admin').textContent).toBe('si');
-  });
+    await esperarQue(() => screen.getByTestId('rol').textContent === 'admin')
+    expect(screen.getByTestId('admin').textContent).toBe('si')
+    expect(localStorage.getItem(TOKEN_KEY)).toBe('jwt-admin')
+    expect(api.cuerpoDe('POST /auth/login')).toEqual({ correo: admin.correo, clave: 'clave2026' })
+  })
 
-  it('iniciarSesion con otro rol no da permisos de administrador', () => {
-    renderConProvider();
-    fireEvent.click(screen.getByText('entrar-hincha'));
+  it('iniciarSesion con otro rol no da permisos de administrador', async () => {
+    mockApi({ 'POST /auth/login': loginSegunCorreo })
+    renderConProvider()
 
-    expect(screen.getByTestId('rol').textContent).toBe('hincha');
-    expect(screen.getByTestId('admin').textContent).toBe('no');
-  });
+    fireEvent.click(screen.getByText('entrar-hincha'))
 
-  it('cerrarSesion elimina al usuario', () => {
-    renderConProvider();
-    fireEvent.click(screen.getByText('entrar-admin'));
-    fireEvent.click(screen.getByText('salir'));
+    await esperarQue(() => screen.getByTestId('rol').textContent === 'usuario')
+    expect(screen.getByTestId('admin').textContent).toBe('no')
+  })
 
-    expect(screen.getByTestId('rol').textContent).toBe('sin-sesion');
-    expect(screen.getByTestId('admin').textContent).toBe('no');
-  });
+  it('propaga el error del backend cuando las credenciales son inválidas', async () => {
+    mockApi({ 'POST /auth/login': { status: 401, body: { message: 'Credenciales inválidas.' } } })
+    renderConProvider()
 
-  it('recupera la sesión guardada al volver a montar el provider', () => {
-    const primera = renderConProvider();
-    fireEvent.click(screen.getByText('entrar-admin'));
-    primera.unmount();
+    fireEvent.click(screen.getByText('entrar-admin'))
 
-    renderConProvider();
+    await esperarQue(() => screen.getByTestId('error').textContent === 'Credenciales inválidas.')
+    expect(screen.getByTestId('rol').textContent).toBe('sin-sesion')
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+  })
 
-    expect(screen.getByTestId('rol').textContent).toBe('admin');
-  });
+  it('cerrarSesion elimina al usuario y el token', async () => {
+    mockApi({ 'POST /auth/login': loginSegunCorreo })
+    renderConProvider()
+    fireEvent.click(screen.getByText('entrar-admin'))
+    await esperarQue(() => screen.getByTestId('rol').textContent === 'admin')
+
+    fireEvent.click(screen.getByText('salir'))
+
+    expect(screen.getByTestId('rol').textContent).toBe('sin-sesion')
+    expect(screen.getByTestId('admin').textContent).toBe('no')
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+  })
+
+  it('recupera la sesión con /auth/me cuando existe un token guardado', async () => {
+    localStorage.setItem(TOKEN_KEY, 'jwt-admin')
+    const api = mockApi({ 'GET /auth/me': { body: admin } })
+
+    renderConProvider()
+    expect(screen.getByTestId('cargando').textContent).toBe('si')
+
+    await esperarQue(() => screen.getByTestId('rol').textContent === 'admin')
+    expect(screen.getByTestId('cargando').textContent).toBe('no')
+    expect(api.llamadas()).toEqual(['GET /auth/me'])
+  })
+
+  it('descarta un token inválido o expirado', async () => {
+    localStorage.setItem(TOKEN_KEY, 'jwt-vencido')
+    mockApi({ 'GET /auth/me': { status: 401, body: { message: 'Token expirado.' } } })
+
+    renderConProvider()
+
+    await esperarQue(() => screen.getByTestId('cargando').textContent === 'no')
+    expect(screen.getByTestId('rol').textContent).toBe('sin-sesion')
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+  })
+
+  it('cierra la sesión al recibir el evento lif:unauthorized', async () => {
+    localStorage.setItem(TOKEN_KEY, 'jwt-admin')
+    mockApi({ 'GET /auth/me': { body: admin } })
+    renderConProvider()
+    await esperarQue(() => screen.getByTestId('rol').textContent === 'admin')
+
+    act(() => {
+      window.dispatchEvent(new Event('lif:unauthorized'))
+    })
+
+    expect(screen.getByTestId('rol').textContent).toBe('sin-sesion')
+  })
 
   it('useAuth fuera de AuthProvider lanza un error claro', () => {
-    spyOn(console, 'error'); // React registra el error; lo silenciamos
-    expect(() => render(<Consumidor />)).toThrowError(/AuthProvider/);
-  });
-});
+    spyOn(console, 'error') // React registra el error; lo silenciamos
+    expect(() => render(<Consumidor />)).toThrowError(/AuthProvider/)
+  })
+})

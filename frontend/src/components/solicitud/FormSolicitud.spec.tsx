@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import FormSolicitud from './FormSolicitud'
+import { esperarQue } from '../../test-utils/mockApi'
 import type { TipoSolicitudDef } from '../../data/solicitud'
 
 const mockDefCompleto = {
@@ -94,20 +95,19 @@ describe('Componente FormSolicitud (FormSolicitud.spec.tsx)', () => {
     expect(onEnviarSpy).not.toHaveBeenCalled()
   })
 
-  it('debe invocar onEnviar y reiniciar el formulario cuando todos los campos sean válidos', () => {
-    const onEnviarSpy = jasmine.createSpy('onEnviar')
+  const llenarFormularioValido = () => {
+    fireEvent.change(screen.getByLabelText(/RUT Jugador/i), { target: { value: '19.876.543-2' } })
+    fireEvent.change(screen.getByLabelText(/Club de Origen/i), { target: { value: 'Club A' } })
+    fireEvent.change(screen.getByLabelText(/Motivo de la solicitud/i), { target: { value: 'Motivo válido de prueba' } })
+    fireEvent.click(screen.getByRole('button', { name: /enviar solicitud/i }))
+  }
+  const motivo = () => (screen.getByLabelText(/Motivo de la solicitud/i) as HTMLTextAreaElement).value
+
+  it('debe invocar onEnviar y reiniciar el formulario cuando el envío es exitoso', async () => {
+    const onEnviarSpy = jasmine.createSpy('onEnviar').and.resolveTo(true)
     render(<FormSolicitud def={mockDefCompleto} onEnviar={onEnviarSpy} />)
 
-    const inputRut = screen.getByLabelText(/RUT Jugador/i)
-    const selectClub = screen.getByLabelText(/Club de Origen/i)
-    const textareaDetalle = screen.getByLabelText(/Motivo de la solicitud/i)
-
-    fireEvent.change(inputRut, { target: { value: '19.876.543-2' } })
-    fireEvent.change(selectClub, { target: { value: 'Club A' } })
-    fireEvent.change(textareaDetalle, { target: { value: 'Motivo válido de prueba' } })
-
-    const botonEnviar = screen.getByRole('button', { name: /enviar solicitud/i })
-    fireEvent.click(botonEnviar)
+    llenarFormularioValido()
 
     expect(onEnviarSpy).toHaveBeenCalledWith(
       jasmine.objectContaining({
@@ -116,7 +116,17 @@ describe('Componente FormSolicitud (FormSolicitud.spec.tsx)', () => {
       }),
       'Motivo válido de prueba'
     )
+    await esperarQue(() => motivo() === '', 'que el formulario se reinicie')
+  })
 
-    expect((screen.getByLabelText(/Motivo de la solicitud/i) as HTMLTextAreaElement).value).toBe('')
+  it('debe conservar los datos si el envío falla (onEnviar devuelve false)', async () => {
+    const onEnviarSpy = jasmine.createSpy('onEnviar').and.resolveTo(false)
+    render(<FormSolicitud def={mockDefCompleto} onEnviar={onEnviarSpy} />)
+
+    llenarFormularioValido()
+
+    await esperarQue(() => (screen.getByRole('button', { name: /enviar solicitud/i }) as HTMLButtonElement).disabled === false, 'que termine el envío')
+    expect(onEnviarSpy).toHaveBeenCalled()
+    expect(motivo()).toBe('Motivo válido de prueba')
   })
 })

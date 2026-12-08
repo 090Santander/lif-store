@@ -2,17 +2,14 @@ import { useEffect } from 'react'
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import Navbar from './Navbar'
-import { AuthProvider, useAuth } from '../context/AuthContext'
+import { AuthProvider } from '../context/AuthContext'
+import { mockApi } from '../test-utils/mockApi'
 import { CarritoProvider, useCarrito } from '../context/CarritoContext'
 
-function AuthSetter({ user }: { user: any }) {
-  const { iniciarSesion } = useAuth()
-  useEffect(() => {
-    if (user) {
-      iniciarSesion(user)
-    }
-  }, [user])
-  return null
+/** Simula una sesión válida: token guardado + respuesta de GET /auth/me. */
+function sesionCon(user: Record<string, unknown>) {
+  localStorage.setItem('lif_access_token', 'jwt-valido')
+  mockApi({ 'GET /auth/me': { body: { id: 1, ...user } } })
 }
 
 function CarritoSetter({ item }: { item: any }) {
@@ -77,9 +74,9 @@ describe('Componente Navbar (Navbar.spec.tsx)', () => {
   it('debe mostrar el nombre del usuario y permitir cerrar sesión cuando hay un usuario autenticado', async () => {
     const usuarioMock = { correo: 'pedro@lif.cl', nombre: 'Pedro', rol: 'user' }
 
+    sesionCon(usuarioMock)
     render(
       <AuthProvider>
-        <AuthSetter user={usuarioMock} />
         <CarritoProvider>
           <MemoryRouter>
             <Navbar />
@@ -101,9 +98,9 @@ describe('Componente Navbar (Navbar.spec.tsx)', () => {
   it('debe mostrar el correo como nombre cuando el usuario no tiene la propiedad nombre definida', async () => {
     const usuarioMock = { correo: 'usuario@lif.cl', rol: 'user' }
 
+    sesionCon(usuarioMock)
     render(
       <AuthProvider>
-        <AuthSetter user={usuarioMock} />
         <CarritoProvider>
           <MemoryRouter>
             <Navbar />
@@ -120,9 +117,9 @@ describe('Componente Navbar (Navbar.spec.tsx)', () => {
     // Cambiamos el nombre del usuario a "Carlos" para evitar duplicar el texto "Admin" en el botón de perfil
     const adminMock = { correo: 'admin@lif.cl', nombre: 'Carlos', rol: 'admin' }
 
+    sesionCon(adminMock)
     render(
       <AuthProvider>
-        <AuthSetter user={adminMock} />
         <CarritoProvider>
           <MemoryRouter>
             <Navbar />

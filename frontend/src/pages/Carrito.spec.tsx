@@ -1,230 +1,125 @@
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { useEffect, useRef } from 'react'
 import Carrito from './Carrito'
 import { AuthProvider } from '../context/AuthContext'
-import { CarritoProvider, useCarrito } from '../context/CarritoContext'
+import { CarritoProvider } from '../context/CarritoContext'
+import { formatearPesos } from '../utils/formato'
+import { mockApi, esperarQue } from '../test-utils/mockApi'
 
-function CartPopulator({ items, children }: { items: any[]; children: React.ReactNode }) {
-  const context = useCarrito() as any
-  const agregar =
-    context?.agregarTicket ||
-    context?.agregar ||
-    context?.agregarAlCarrito ||
-    context?.addTicket
+const usuario = { id: 1, nombre: 'Juan Pérez', correo: 'juan@lif.cl', rol: 'usuario' }
 
-  const cargadoRef = useRef(false)
+const vip = { id: 't1', partidoId: 11, nombre: 'Colo Colo vs U. de Chile', encuentro: 'Colo Colo vs U. de Chile', localidad: 'Tribuna VIP', sede: 'Estadio', fecha: '2026-11-10', precio: 25000, cantidad: 1 }
+const general = { id: 't2', partidoId: 12, nombre: 'U. Católica vs Cobreloa', encuentro: 'U. Católica vs Cobreloa', localidad: 'Galería Sur', sede: 'Estadio', fecha: '2026-11-12', precio: 10000, cantidad: 2 }
 
-  useEffect(() => {
-    if (agregar && !cargadoRef.current) {
-      cargadoRef.current = true
-      items.forEach((item) => agregar(item))
-    }
-  }, [agregar, items])
-
-  return <>{children}</>
+function sembrarCarrito(items: unknown[]) {
+  localStorage.setItem('carrito_lif', JSON.stringify(items))
 }
 
+function conSesion(extra: Parameters<typeof mockApi>[0] = {}) {
+  localStorage.setItem('lif_access_token', 'jwt-valido')
+  return mockApi({ 'GET /auth/me': { body: usuario }, ...extra })
+}
+
+const renderCarrito = () =>
+  render(
+    <AuthProvider>
+      <CarritoProvider>
+        <MemoryRouter>
+          <Carrito />
+        </MemoryRouter>
+      </CarritoProvider>
+    </AuthProvider>
+  )
+
+const botonOrden = () => screen.getByRole('button', { name: /Crear orden|Inicia sesión para continuar|Verificando sesión/i }) as HTMLButtonElement
+
 describe('Página Carrito (Carrito.spec.tsx)', () => {
-  beforeEach(() => {
-    localStorage.clear()
-    spyOn(window, 'alert').and.stub()
+  it('debe mostrar el carrito vacío con el botón deshabilitado', async () => {
+    conSesion()
+    renderCarrito()
+
+    expect(screen.getByText(/No tienes entradas agregadas a tu carrito/i)).toBeTruthy()
+    await screen.findByRole('button', { name: /Crear orden/i })
+    expect(botonOrden().disabled).toBeTrue()
   })
 
-  afterEach(() => {
-    cleanup()
+  it('debe listar entradas VIP y generales y calcular subtotal, cargo y total', () => {
+    mockApi({})
+    sembrarCarrito([vip, general])
+    renderCarrito()
+
+    expect(screen.getByText('Colo Colo vs U. de Chile')).toBeTruthy()
+    expect(screen.getByText('U. Católica vs Cobreloa')).toBeTruthy()
+    // subtotal 25.000 + 2 × 10.000 = 45.000; cargo 10% = 4.500; total 49.500
+    expect(screen.getByText(formatearPesos(45000))).toBeTruthy()
+    expect(screen.getByText(formatearPesos(4500))).toBeTruthy()
+    expect(screen.getByText(formatearPesos(49500))).toBeTruthy()
   })
 
-  it('debe renderizar el mensaje de carrito vacío cuando no hay entradas', () => {
-    render(
-      <AuthProvider>
-        <CarritoProvider>
-          <MemoryRouter>
-            <Carrito />
-          </MemoryRouter>
-        </CarritoProvider>
-      </AuthProvider>
-    )
+  it('debe permitir eliminar una entrada', () => {
+    mockApi({})
+    sembrarCarrito([vip, general])
+    renderCarrito()
 
-    expect(
-      screen.getByText(/No tienes entradas agregadas a tu carrito/i)
-    ).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: /Eliminar entrada/i })[0])
 
-    const botonPago = screen.getByRole('button', { name: /Proceder al Pago/i })
-    expect((botonPago as HTMLButtonElement).disabled).toBeTrue()
+    expect(screen.queryByText('Colo Colo vs U. de Chile')).toBeNull()
+    expect(screen.getByText('U. Católica vs Cobreloa')).toBeTruthy()
   })
 
-  it('debe renderizar entradas (VIP y general) y permitir eliminar una entrada', () => {
-    const mockTickets = [
-      {
-        id: 't1',
-        idUnico: 't1',
-        encuentro: 'Colo Colo vs U. de Chile',
-        localidad: 'Tribuna VIP',
-        fecha: '2026-11-10',
-        precio: 25000
-      },
-      {
-        id: 't2',
-        idUnico: 't2',
-        encuentro: 'U. Católica vs Cobreloa',
-        localidad: 'Galería Sur',
-        fecha: '2026-11-12',
-        precio: 10000
-      }
-    ]
+  it('debe exigir sesión iniciada para crear la orden', () => {
+    mockApi({})
+    sembrarCarrito([vip])
+    renderCarrito()
 
-    render(
-      <AuthProvider>
-        <CarritoProvider>
-          <CartPopulator items={mockTickets}>
-            <MemoryRouter>
-              <Carrito />
-            </MemoryRouter>
-          </CartPopulator>
-        </CarritoProvider>
-      </AuthProvider>
-    )
-
-    expect(screen.getByText(/Colo Colo vs U. de Chile/i)).toBeTruthy()
-    expect(screen.getByText(/U. Católica vs Cobreloa/i)).toBeTruthy()
-
-    const botonesEliminar = screen.getAllByRole('button', { name: /Eliminar entrada/i })
-    expect(botonesEliminar.length).toBe(2)
-
-    fireEvent.click(botonesEliminar[0])
-
-    expect(screen.queryByText(/Colo Colo vs U. de Chile/i)).toBeNull()
+    expect(botonOrden().textContent).toContain('Inicia sesión para continuar')
+    expect(botonOrden().disabled).toBeTrue()
+    expect(screen.getByRole('link', { name: 'iniciar sesión' })).toBeTruthy()
   })
 
-  it('debe abrir el modal de pago, pagar exitosamente y vaciar el carrito', () => {
-    const mockTickets = [
-      {
-        id: 't1',
-        idUnico: 't1',
-        encuentro: 'Audax vs Palestino',
-        localidad: 'General',
-        fecha: '2026-11-15',
-        precio: 12000
-      }
-    ]
+  it('debe crear la orden con POST /entradas/compras y vaciar el carrito', async () => {
+    const api = conSesion({
+      'POST /entradas/compras': { status: 201, body: { id: 77, estado: 'PENDIENTE_PAGO', total: 49500, cargoServicio: 4500 } },
+    })
+    sembrarCarrito([vip, general])
+    renderCarrito()
 
-    const { container } = render(
-      <AuthProvider>
-        <CarritoProvider>
-          <CartPopulator items={mockTickets}>
-            <MemoryRouter>
-              <Carrito />
-            </MemoryRouter>
-          </CartPopulator>
-        </CarritoProvider>
-      </AuthProvider>
-    )
+    fireEvent.click(await screen.findByRole('button', { name: /Crear orden/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar creación de orden/i }))
 
-    const botonPago = screen.getByRole('button', { name: /Proceder al Pago/i })
-    fireEvent.click(botonPago)
-
-    const modal = container.querySelector('.modal') || container.querySelector('[role="dialog"]') || document.body
-    expect(modal).toBeTruthy()
-
-    const botonesModal = modal.querySelectorAll('button')
-    let botonConfirmar = Array.from(botonesModal).find((btn) =>
-      /webpay|debito|tarjeta|confirmar|pagar/i.test(btn.textContent || '')
-    )
-
-    if (!botonConfirmar && botonesModal.length > 0) {
-      botonConfirmar = botonesModal[0]
-    }
-
-    if (botonConfirmar) {
-      fireEvent.click(botonConfirmar)
-    }
-
-    expect(window.alert).toHaveBeenCalled()
+    await esperarQue(() => screen.queryByText(/Orden #77 creada/) !== null, 'el mensaje de orden creada')
+    expect(api.cuerpoDe('POST /entradas/compras')).toEqual({
+      entradas: [{ partidoId: 11, cantidad: 1 }, { partidoId: 12, cantidad: 2 }],
+    })
+    expect(screen.getByText(/No tienes entradas agregadas a tu carrito/i)).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('debe permitir cerrar el modal de pago sin pagar', () => {
-    const mockTickets = [
-      {
-        id: 't1',
-        idUnico: 't1',
-        encuentro: 'Unión Española vs Everton',
-        localidad: 'Andes',
-        fecha: '2026-11-20',
-        precio: 15000
-      }
-    ]
+  it('debe permitir cerrar el modal sin crear la orden', async () => {
+    const api = conSesion()
+    sembrarCarrito([vip])
+    renderCarrito()
 
-    const { container } = render(
-      <AuthProvider>
-        <CarritoProvider>
-          <CartPopulator items={mockTickets}>
-            <MemoryRouter>
-              <Carrito />
-            </MemoryRouter>
-          </CartPopulator>
-        </CarritoProvider>
-      </AuthProvider>
-    )
+    fireEvent.click(await screen.findByRole('button', { name: /Crear orden/i }))
+    expect(screen.getByRole('dialog')).toBeTruthy()
 
-    const botonPago = screen.getByRole('button', { name: /Proceder al Pago/i })
-    fireEvent.click(botonPago)
+    fireEvent.click(screen.getByLabelText('Cerrar'))
 
-    const botonCerrar =
-      container.querySelector('.btn-close') ||
-      screen.queryByRole('button', { name: /cerrar|cancelar|×/i })
-
-    if (botonCerrar) {
-      fireEvent.click(botonCerrar as HTMLElement)
-    }
-
-    expect(container.querySelector('.modal')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.llamadas()).not.toContain('POST /entradas/compras')
+    expect(screen.getByText('Colo Colo vs U. de Chile')).toBeTruthy()
   })
 
-  it('debe mostrar alerta si se intenta pagar con el carrito vacío', () => {
-    const mockTickets = [
-      {
-        id: 't1',
-        idUnico: 't1',
-        encuentro: 'Huachipato vs Coquimbo',
-        localidad: 'Galería',
-        fecha: '2026-11-25',
-        precio: 8000
-      }
-    ]
+  it('debe mostrar el error del backend y conservar el carrito', async () => {
+    conSesion({ 'POST /entradas/compras': { status: 409, body: { message: 'No quedan entradas para este partido.' } } })
+    sembrarCarrito([vip])
+    renderCarrito()
 
-    const { container } = render(
-      <AuthProvider>
-        <CarritoProvider>
-          <CartPopulator items={mockTickets}>
-            <MemoryRouter>
-              <Carrito />
-            </MemoryRouter>
-          </CartPopulator>
-        </CarritoProvider>
-      </AuthProvider>
-    )
+    fireEvent.click(await screen.findByRole('button', { name: /Crear orden/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Confirmar creación de orden/i }))
 
-    const botonPago = screen.getByRole('button', { name: /Proceder al Pago/i })
-    fireEvent.click(botonPago)
-
-    const botonEliminar = screen.getByRole('button', { name: /Eliminar entrada/i })
-    fireEvent.click(botonEliminar)
-
-    const modal = container.querySelector('.modal') || container.querySelector('[role="dialog"]') || document.body
-    const botonesModal = modal.querySelectorAll('button')
-    let botonConfirmar = Array.from(botonesModal).find((btn) =>
-      /webpay|debito|tarjeta|confirmar|pagar/i.test(btn.textContent || '')
-    )
-
-    if (!botonConfirmar && botonesModal.length > 0) {
-      botonConfirmar = botonesModal[0]
-    }
-
-    if (botonConfirmar) {
-      fireEvent.click(botonConfirmar)
-    }
-
-    expect(window.alert).toHaveBeenCalledWith('Tu carrito está vacío.')
+    const alerta = await screen.findByRole('alert')
+    expect(alerta.textContent).toBe('No quedan entradas para este partido.')
+    expect(screen.getByText('Colo Colo vs U. de Chile')).toBeTruthy()
   })
 })
