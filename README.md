@@ -137,6 +137,21 @@ Visita <http://localhost:5173>. La aplicación usa por defecto el API Gateway en
 | Swagger de solicitudes | <http://localhost:8083/swagger-ui.html> |
 | Swagger de entradas | <http://localhost:8084/swagger-ui.html> |
 
+## Despliegue en producción
+
+La versión pública funciona en AWS:
+
+| Recurso | Dirección |
+|---|---|
+| Plataforma | <https://liga-life-store.duckdns.org> |
+| Swagger (documentación de la API) | <https://liga-life-store.duckdns.org/swagger-ui.html> |
+
+- **Servidor:** instancia Amazon EC2 (t3.medium, Ubuntu Server 24.04 LTS, región us-east-1).
+- **IP pública:** IP elástica `98.95.119.254`, que se mantiene al detener e iniciar la instancia.
+- **Contenedores:** Docker Compose ejecuta los 4 microservicios, el API Gateway, Eureka y MySQL (7 contenedores).
+- **Publicación:** Nginx sirve el frontend compilado y actúa como proxy inverso hacia el API Gateway en `/api`.
+- **Dominio y HTTPS:** DuckDNS apunta el dominio a la IP elástica y Let's Encrypt (Certbot) emite y renueva el certificado TLS.
+
 ## Publicación en GitHub Pages
 
 Consulta la [Guía de GitHub Pages](GITHUB-PAGES.md).
@@ -153,7 +168,7 @@ Desde `frontend`:
 npm run dev      # Servidor local de desarrollo
 npm run lint     # Revisión estática
 npm run build    # Compilación de producción en dist/
-npm run test     # Pruebas del frontend con Karma y Jasmine
+npm run test     # Pruebas del frontend con Karma y Jasmine (185 pruebas, cobertura ≈ 94 %)
 ```
 
 Desde la raíz del repositorio, para revisar los logs del API Gateway:

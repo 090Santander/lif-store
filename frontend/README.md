@@ -90,7 +90,9 @@ El proyecto incluye pruebas de páginas, componentes, contextos y utilidades. Pa
 npm run test
 ```
 
-Karma ejecuta Jasmine en Chrome Headless y escribe el informe de cobertura dentro de `coverage/`. Si Chrome o Chromium no se detecta automáticamente, configura `CHROME_BIN` con la ruta del navegador antes de ejecutar el comando.
+Karma ejecuta Jasmine en Chrome Headless y escribe el informe de cobertura dentro de `coverage/`. Resultado actual: 185 de 185 pruebas exitosas, con 94,19 % de sentencias, 87,88 % de ramas, 92,61 % de funciones y 95,44 % de líneas (umbral mínimo configurado: 80 %).
+
+Las pruebas que consumen la API REST usan `src/test-utils/mockApi.ts`, que intercepta `fetch` y responde según el método y la ruta (por ejemplo, `POST /auth/login`). Así se prueban respuestas exitosas y errores sin levantar el backend. Si Chrome o Chromium no se detecta automáticamente, configura `CHROME_BIN` con la ruta del navegador antes de ejecutar el comando.
 
 PowerShell:
 
